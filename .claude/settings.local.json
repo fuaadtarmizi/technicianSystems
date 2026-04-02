@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install:*)",
+      "Skill(claude-api)",
+      "Bash(node -e \"const Anthropic = require\\('@anthropic-ai/sdk'\\); console.log\\('SDK version:', require\\('./node_modules/@anthropic-ai/sdk/package.json'\\).version\\);\")",
+      "Bash(npm uninstall:*)"
+    ]
+  }
+}
