@@ -86,6 +86,7 @@ export default function LoginPage() {
                 {role.label}
               </span>
               <p className="text-sm text-gray-500 leading-snug">{role.description}</p>
+              {/* button role assign */}
               <div className={`mt-5 w-full py-2.5 rounded-xl text-sm font-semibold text-white text-center transition ${c.btn}`}>
                 Enter as {role.label}
               </div>

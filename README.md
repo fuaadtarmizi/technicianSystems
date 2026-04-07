@@ -1,10 +1,10 @@
-# 🛠️ Utopia Service Portal — Operations System + AI Assistant
+# Utopia Service Portal — Operations System + AI Assistant
 
 A simplified internal operations system for managing service workflows, built as part of a technical assessment.
 
 ---
 
-## 🚀 Overview
+# Overview
 
 This system simulates a real-world service operations platform used to manage:
 
@@ -14,7 +14,7 @@ The focus of this project is not just UI, but **system design, data flow, and pr
 
 ---
 
-## 📦 Features
+## Features
 
 ### 🔹 1. Admin Portal
 

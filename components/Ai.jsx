@@ -47,7 +47,8 @@ function fmtRM(n)  { return `RM ${Number(n || 0).toFixed(2)}`; }
 function fmtJobs(n){ return `${n} job${n !== 1 ? 's' : ''}`; }
 
 // ─────────────────────────────────────────────
-//  INTENT DETECTION
+//  INTENT DETECTION ENGINE (AI LOGIC)
+//  Converts user question into structured intent
 // ─────────────────────────────────────────────
 function detectIntent(raw) {
   const q = raw.toLowerCase().trim();
@@ -86,7 +87,8 @@ function detectIntent(raw) {
 }
 
 // ─────────────────────────────────────────────
-//  QUERY ENGINE
+//  AI OPERATIONAL INSIGHT ENGINE
+//  Main query processor for operations data
 // ─────────────────────────────────────────────
 async function processQuery(question) {
   const { intent, period, techName } = detectIntent(question);
@@ -127,7 +129,7 @@ async function processQuery(question) {
 
   switch (intent) {
 
-    // ── Top by jobs completed ──────────────────
+    // ── AI Operational Insight: Top by jobs completed ──
     case 'TOP_JOBS': {
       const stats = buildTechStats(O, R).sort((a, b) => b.jobs - a.jobs || b.revenue - a.revenue);
       if (!stats[0].jobs) return `No completed jobs found ${pLabel}.`;
@@ -139,7 +141,7 @@ async function processQuery(question) {
       return `Top technicians by completed jobs ${pLabel}:\n\n${lines.join('\n')}`;
     }
 
-    // ── Top by revenue ─────────────────────────
+    // ── AI Operational Insight: Top by revenue ──
     case 'TOP_REVENUE': {
       const stats = buildTechStats(O, R).sort((a, b) => b.revenue - a.revenue || b.jobs - a.jobs);
       if (!stats[0].revenue) return `No revenue data found ${pLabel}.`;
@@ -151,7 +153,6 @@ async function processQuery(question) {
       return `Top technicians by revenue ${pLabel}:\n\n${lines.join('\n')}`;
     }
 
-    // ── Pending jobs ───────────────────────────
     case 'PENDING': {
       const pending = O.filter(o => o.status !== 'Completed');
       if (!pending.length) return `✅ No pending jobs${techName ? ` for ${techName}` : ''} ${pLabel}.`;
@@ -164,9 +165,7 @@ async function processQuery(question) {
       return header + list + more;
     }
 
-    // ── Postponed jobs ─────────────────────────
     case 'POSTPONED': {
-      // Postponed = assigned but not completed (fetch all, not period-filtered)
       const { data: allOrd } = await supabase.from('service_orders').select('assigned_technician, status, order_no, customer_name, service_type');
       const postponed = (allOrd || []).filter(o => o.status !== 'Completed');
 
@@ -186,7 +185,6 @@ async function processQuery(question) {
       return `Postponed jobs by technician (all time):\n\n${lines}\n\nTotal: ${postponed.length}`;
     }
 
-    // ── Revenue ────────────────────────────────
     case 'REVENUE': {
       const total = R.reduce((s, r) => s + (parseFloat(r.final_amount) || 0), 0);
 
@@ -201,7 +199,6 @@ async function processQuery(question) {
       return `Total revenue ${pLabel}:  ${fmtRM(total)}\n\nBreakdown:\n${lines}`;
     }
 
-    // ── Completed jobs ─────────────────────────
     case 'COMPLETED': {
       if (techName) {
         const tR  = R.filter(r => r.technician_name === techName);
@@ -215,7 +212,6 @@ async function processQuery(question) {
       return `Completed jobs ${pLabel}:  ${total} total\n\n${lines}`;
     }
 
-    // ── Technician stats ───────────────────────
     case 'STATS': {
       if (techName) {
         const tO  = O.filter(o => o.assigned_technician === techName);
@@ -230,7 +226,6 @@ async function processQuery(question) {
         );
       }
 
-      // All technicians — use unfiltered data for a full picture
       const { data: allOrd } = await supabase.from('service_orders').select('assigned_technician, status');
       const { data: allRep } = await supabase.from('job_reports').select('technician_name, final_amount');
       const stats = buildTechStats(allOrd || [], allRep || []).sort((a, b) => b.completed - a.completed);
@@ -246,7 +241,6 @@ async function processQuery(question) {
       return `Technician performance overview (all time):\n\n${lines}`;
     }
 
-    // ── Service type breakdown ─────────────────
     case 'SERVICES': {
       const { data: allOrd } = await supabase
         .from('service_orders')
@@ -272,7 +266,6 @@ async function processQuery(question) {
       return `Service type breakdown ${pLabel}:\n\n${lines}`;
     }
 
-    // ── Recent orders ──────────────────────────
     case 'RECENT': {
       const { data: recent } = await supabase
         .from('service_orders')
@@ -291,7 +284,6 @@ async function processQuery(question) {
       return `Latest ${recent.length} orders:\n\n${lines}`;
     }
 
-    // ── Count / totals ─────────────────────────
     case 'COUNT': {
       const completed = O.filter(o => o.status === 'Completed').length;
       const pending   = O.filter(o => o.status !== 'Completed').length;
@@ -306,9 +298,11 @@ async function processQuery(question) {
       );
     }
 
-    // ── Flag issues in completed jobs ──────────
+    // ─────────────────────────────────────────────
+    //  AI WORKFLOW SUPERVISOR
+    //  Detect suspicious / problematic completed jobs
+    // ─────────────────────────────────────────────
     case 'FLAG_ISSUES': {
-      // Fetch completed job_reports joined with their service_order quoted price
       const { data: reps } = await supabase
         .from('job_reports')
         .select('*')
@@ -330,7 +324,7 @@ async function processQuery(question) {
         const extra   = parseFloat(r.extra_charges) || 0;
         const quoted  = parseFloat(ordMap[r.order_no]?.quoted_price ?? r.quoted_price) || 0;
 
-        // ── Check 1: Final amount significantly higher than quoted ──
+        // Check 1: Final amount significantly higher than quoted
         if (quoted > 0) {
           const diff    = final - quoted;
           const pct     = (diff / quoted) * 100;
@@ -341,18 +335,18 @@ async function processQuery(question) {
           }
         }
 
-        // ── Check 2: No photos uploaded ──
+        // Check 2: No photos uploaded
         const hasPhotos = Array.isArray(r.file_urls) && r.file_urls.length > 0;
         if (!hasPhotos) {
           issues.push('📷 No photos uploaded for this job');
         }
 
-        // ── Check 3: Extra charges with no remarks explaining them ──
+        // Check 3: Extra charges with no remarks explaining them
         if (extra > 0 && (!r.remarks || r.remarks.trim().length < 5)) {
           issues.push(`📝 Extra charges of ${fmtRM(extra)} added but no remarks provided`);
         }
 
-        // ── Check 4: Suspiciously high final amount (> RM 1000 extra) ──
+        // Check 4: Suspiciously high final amount
         if (final - quoted > 1000) {
           issues.push(`⚠️ Large price gap: ${fmtRM(final - quoted)} above quoted price`);
         }
@@ -379,7 +373,7 @@ async function processQuery(question) {
       return `${header}\n${lines}`;
     }
 
-    // ── Overload detection ────────────────────
+    // ── AI Operational Insight: Overload detection ──
     case 'OVERLOAD': {
       const { data: allOrd } = await supabase
         .from('service_orders')
@@ -402,7 +396,6 @@ async function processQuery(question) {
       const lines = stats
         .sort((a, b) => b.completed - a.completed)
         .map(t => {
-          const diff = t.completed - avg;
           const tag  = t.completed > avg * 1.5 ? ' ⚠️ Overloaded' : t.completed < avg * 0.5 ? ' 💤 Low activity' : '';
           return `• ${t.name}:  ${t.completed} completed  (avg: ${avg.toFixed(1)})${tag}`;
         }).join('\n');
@@ -414,7 +407,7 @@ async function processQuery(question) {
       return `${label}Job completion breakdown:\n${lines}\n\nTeam average: ${avg.toFixed(1)} jobs`;
     }
 
-    // ── Underperforming technician ─────────────
+    // ── AI Operational Insight: Underperforming technician ──
     case 'UNDERPERFORM': {
       const { data: allOrd } = await supabase
         .from('service_orders')
@@ -447,7 +440,7 @@ async function processQuery(question) {
       return `${label}Performance breakdown:\n${lines}\n\nTeam average: ${avg.toFixed(1)} jobs`;
     }
 
-    // ── Workload distribution ──────────────────
+    // ── AI Operational Insight: Workload distribution ──
     case 'WORKLOAD': {
       const { data: allOrd } = await supabase
         .from('service_orders')
@@ -475,7 +468,7 @@ async function processQuery(question) {
       return `Workload distribution ${pLabel}  (${total} total orders):\n\n${lines}`;
     }
 
-    // ── Efficiency (revenue per job) ───────────
+    // ── AI Operational Insight: Efficiency ──
     case 'EFFICIENCY': {
       const { data: allRep } = await supabase
         .from('job_reports')
@@ -503,7 +496,7 @@ async function processQuery(question) {
       return `Technician efficiency (revenue per job) ${pLabel}:\n\n${lines}`;
     }
 
-    // ── Completion rate ────────────────────────
+    // ── AI Operational Insight: Completion rate ──
     case 'COMPLETION_RATE': {
       const { data: allOrd } = await supabase
         .from('service_orders')
@@ -536,7 +529,7 @@ async function processQuery(question) {
       return `Completion rates ${pLabel}:\n\n${lines}`;
     }
 
-    // ── Full team analysis ─────────────────────
+    // ── AI Operational Insight: Full team analysis ──
     case 'ANALYZE': {
       const { data: allOrd } = await supabase
         .from('service_orders')
@@ -588,7 +581,6 @@ async function processQuery(question) {
       );
     }
 
-    // ── Help / fallback ────────────────────────
     default: {
       return (
         `I didn't understand that. Here are things you can ask:\n\n` +
@@ -609,7 +601,8 @@ async function processQuery(question) {
 }
 
 // ─────────────────────────────────────────────
-//  DOCUMENT EXTRACTION ENGINE
+//  AI DOCUMENT UNDERSTANDING
+//  Extract structured data from uploaded documents
 // ─────────────────────────────────────────────
 const SERVICE_TYPES = [
   'Phone Repair','Laptop Repair','Tablet Repair','Desktop Repair',
@@ -628,14 +621,12 @@ function extractDocumentData(text) {
     return null;
   }
 
-  // ── Customer name ──
   const customerName = first([
     /(?:customer|client|name|bill\s*to|prepared\s*for|attention|attn)\s*[:\-]\s*([A-Za-z][A-Za-z\s\.]{2,40})/i,
     /(?:dear|hi|hello)[,\s]+([A-Za-z][A-Za-z\s\.]{2,30})/i,
     /(?:customer\s*name)\s*[:\-]?\s*([A-Za-z][A-Za-z\s\.]{2,40})/i,
   ]);
 
-  // ── Service type (exact match first, then pattern) ──
   let serviceType = null;
   for (const st of SERVICE_TYPES) {
     if (t.toLowerCase().includes(st.toLowerCase())) { serviceType = st; break; }
@@ -647,7 +638,6 @@ function extractDocumentData(text) {
     ]);
   }
 
-  // ── Service details ──
   const serviceDetails = first([
     /(?:work\s*done|work\s*performed|work\s*completed)\s*[:\-]\s*([^\n]{5,200})/i,
     /(?:service\s*details?|job\s*details?|description|problem\s*description)\s*[:\-]\s*([^\n]{5,200})/i,
@@ -655,7 +645,6 @@ function extractDocumentData(text) {
     /(?:remarks?|notes?)\s*[:\-]\s*([^\n]{5,200})/i,
   ]);
 
-  // ── Amount ──
   const rawAmount = first([
     /(?:final\s*amount|total\s*amount|grand\s*total|amount\s*due|total\s*(?:payable|paid))\s*[:\-]?\s*(?:RM\s*)?([0-9,]+\.?[0-9]{0,2})/i,
     /(?:RM|MYR)\s*([0-9,]+\.?[0-9]{0,2})/i,
@@ -665,7 +654,6 @@ function extractDocumentData(text) {
     ? `RM ${parseFloat(rawAmount.replace(/,/g, '')).toFixed(2)}`
     : null;
 
-  // ── Date ──
   const date = first([
     /(?:date|dated|service\s*date|order\s*date|submitted)\s*[:\-]\s*(\d{1,2}[\/\-\.]\d{1,2}[\/\-\.]\d{2,4})/i,
     /(?:date|dated)\s*[:\-]\s*(\d{1,2}\s+(?:January|February|March|April|May|June|July|August|September|October|November|December)[a-z]*\s+\d{2,4})/i,
@@ -680,6 +668,7 @@ function extractDocumentData(text) {
   return { customerName, serviceType, serviceDetails, amount, date, confidence };
 }
 
+// Reads uploaded file and converts it to text
 function readFileAsText(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -739,7 +728,6 @@ function DocCard({ fileName, data }) {
         AI
       </div>
       <div className="flex-1 max-w-[85%] bg-white border border-gray-100 rounded-2xl rounded-tl-sm shadow-sm overflow-hidden">
-        {/* Doc header */}
         <div className="bg-indigo-50 border-b border-indigo-100 px-4 py-2.5 flex items-center gap-2">
           <svg className="w-4 h-4 text-indigo-500 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
@@ -749,7 +737,6 @@ function DocCard({ fileName, data }) {
           <span className="text-xs text-indigo-500 shrink-0">{found}/5 fields</span>
         </div>
 
-        {/* Confidence bar */}
         <div className="px-4 pt-3 pb-1">
           <div className="flex items-center justify-between mb-1">
             <span className="text-xs text-gray-400">Extraction confidence</span>
@@ -760,7 +747,6 @@ function DocCard({ fileName, data }) {
           </div>
         </div>
 
-        {/* Extracted fields */}
         <div className="px-4 py-3 space-y-2.5">
           {fields.map(({ label, icon, value }) => (
             <div key={label} className="flex gap-2">
@@ -802,6 +788,10 @@ export default function Ai() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, loading]);
 
+  // ─────────────────────────────────────────────
+  //  AI DOCUMENT UNDERSTANDING PIPELINE
+  //  Upload document -> read text -> extract fields
+  // ─────────────────────────────────────────────
   const handleUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -861,8 +851,6 @@ export default function Ai() {
 
   return (
     <div className={expandedClass}>
-
-      {/* Header */}
       <div className="bg-white border-b border-gray-100 px-4 py-4 flex items-center gap-3 shadow-sm shrink-0">
         <div className="w-9 h-9 rounded-full bg-indigo-600 flex items-center justify-center shrink-0">
           <svg className="w-5 h-5 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -874,20 +862,18 @@ export default function Ai() {
           <h1 className="text-base font-bold text-gray-900 leading-tight">Operations Assistant</h1>
           <p className="text-xs text-gray-400">Ask anything about your service data</p>
         </div>
-        {/* Expand / collapse button */}
+
         <button
           onClick={() => setExpanded(prev => !prev)}
           title={expanded ? 'Collapse' : 'Expand'}
           className="text-gray-400 hover:text-indigo-600 border border-gray-200 hover:border-indigo-300 hover:bg-indigo-50 w-8 h-8 rounded-lg flex items-center justify-center transition shrink-0"
         >
           {expanded ? (
-            /* Collapse icon */
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                 d="M9 9L4 4m0 0l5 0M4 4l0 5M15 9l5-5m0 0l-5 0m5 0l0 5M9 15l-5 5m0 0l5 0m-5 0l0-5M15 15l5 5m0 0l-5 0m5 0l0-5" />
             </svg>
           ) : (
-            /* Expand icon */
             <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2}
                 d="M4 8V4m0 0h4M4 4l5 5M20 8V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5M20 16v4m0 0h-4m4 0l-5-5" />
@@ -905,11 +891,8 @@ export default function Ai() {
         )}
       </div>
 
-      {/* Messages */}
       <div className="flex-1 overflow-y-auto px-4 py-6">
         <div className="max-w-2xl mx-auto space-y-4">
-
-          {/* Empty state */}
           {isEmpty && (
             <div className="text-center pt-6 pb-4">
               <div className="w-14 h-14 rounded-2xl bg-indigo-50 flex items-center justify-center mx-auto mb-4">
@@ -934,7 +917,6 @@ export default function Ai() {
             </div>
           )}
 
-          {/* Message list */}
           {messages.map((msg, i) =>
             msg.role === 'user' ? <UserBubble key={i} text={msg.text} /> :
             msg.role === 'doc'  ? <DocCard    key={i} fileName={msg.fileName} data={msg.data} /> :
@@ -946,11 +928,8 @@ export default function Ai() {
         </div>
       </div>
 
-      {/* Input */}
       <div className="bg-white border-t border-gray-100 px-4 py-4 shrink-0">
         <div className="max-w-2xl mx-auto">
-
-          {/* Quick suggestions when chat active */}
           {messages.length > 0 && !loading && (
             <div className="flex gap-2 mb-3 overflow-x-auto pb-1">
               {SUGGESTIONS.slice(0, 4).map(s => (
@@ -966,7 +945,6 @@ export default function Ai() {
           )}
 
           <div className="flex items-end gap-2">
-            {/* Hidden file input */}
             <input
               ref={fileRef}
               type="file"
@@ -975,7 +953,6 @@ export default function Ai() {
               onChange={handleUpload}
             />
 
-            {/* Upload button */}
             <button
               onClick={() => fileRef.current?.click()}
               disabled={loading}
@@ -1019,7 +996,6 @@ export default function Ai() {
           </p>
         </div>
       </div>
-
     </div>
   );
 }
